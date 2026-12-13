@@ -114,15 +114,29 @@ const fragmentParams = new URLSearchParams(location.hash.slice(1));
 const callbackError = callbackParams.get('error_description') || fragmentParams.get('error_description') || callbackParams.get('error') || fragmentParams.get('error');
 const callbackCode = callbackParams.get('code');
 const siteUrl = new URL(location.pathname, location.origin).href;
-async function start(){if(!PUBLIC_KEY.startsWith('sb_publishable_')&&!PUBLIC_KEY.startsWith('eyJ')){notice('Настройка: вставьте публичный ключ Supabase в index.html.');$('signin').disabled=true;return;}if(!window.supabase){notice('Не удалось загрузить библиотеку Supabase.');return;}db=window.supabase.createClient(URL_SUPABASE,PUBLIC_KEY,{auth:{flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
-db.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT'){current=null;clearInterval(roleSyncTimer);showSyncError(Error('Сессия завершена. Войдите через Discord.'));}});$('signin').onclick=login;$('sync').onclick=()=>refreshDiscordRoles(true);$('logout').onclick=logout;$('exit').onclick=logout;$('staticForm').onsubmit=save;
-if(callbackError){history.replaceState(null,'',siteUrl);notice('Ошибка авторизации Discord/Supabase: '+callbackError);return;}
-let session;
-if(callbackCode){notice('Завершаем авторизацию…');$('signin').disabled=true;try{const {data,error}=await db.auth.exchangeCodeForSession(callbackCode);if(error)throw error;session=data.session;}catch(e){notice('Не удалось создать сессию: '+e.message);return;}finally{history.replaceState(null,'',siteUrl);$('signin').disabled=false;}}else{const {data,error}=await db.auth.getSession();if(error){notice('Ошибка сессии: '+error.message);return;}session=data.session;}
-if(!session){if(sessionStorage.getItem('vch_login_pending'))notice('Возврат с Discord без сессии. Проверьте журнал Auth в Supabase и повторите вход в этой же вкладке.');return;}sessionStorage.removeItem('vch_login_pending');$('exit').hidden=false;
-await restoreOwnProfile(session);watchDiscordRoles();
-notice('Проверяем данные Discord…');$('signin').disabled=true;
-try{await syncInitial(session); }catch(e){showSyncError(e);}finally{$('signin').disabled=false;}}
+async function start(){
+if(!window.supabase){notice('Не удалось загрузить библиотеку Supabase.');return;}
+db=window.supabase.createClient(URL_SUPABASE,PUBLIC_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+history.replaceState(null,'',siteUrl);
+current={id:'demo-test-user',full_name:'ТЕСТ · Демо-сборка',discord_nickname:'demotest',discord_id:'000000000000000000',rank:'Рядовой',position:'Тест-доступ',department:'УБ',service_status:'active',static_id:'123-456',static_verified:true,is_active:true,roles:['DEMO-ТЕСТ']};
+render(current);
+$('sync').onclick=()=>notice('Демо-сборка: обновление ролей отключено.');
+$('logout').onclick=$('exit').onclick=()=>notice('Демо-сборка: выход отключён.');
+await loadRoleNames();await loadAdmin();
+trainingStaff=true;portalOwner=true;siteContentStaff=true;staticReviewer=true;portalReady=true;
+try{departments=await query(db.from('vch_departments').select('*').order('code'));}catch(e){departments=[{code:'УБ',name:'Учебный батальон'}];}
+try{unitRoles=await query(db.from('vch_unit_roles').select('*'));}catch(e){unitRoles=[];}
+const nav=$('nav');nav.replaceChildren();nav.hidden=false;
+const add=(key,label)=>{const b=portalButton(label,()=>showPage(key));b.dataset.page=key;nav.append(b);};
+nav.append(el('small','ОСНОВНОЕ'));add('home','Главная');add('leaders','Руководство');
+nav.append(el('small','ПОДРАЗДЕЛЕНИЯ'));
+for(const d of departments){add(d.code,d.name);const unitButton=nav.lastElementChild;unitButton.classList.add('unit-nav');unitButton.replaceChildren(el('span',d.name,'unit-nav-name'),el('span',d.code,'unit-nav-code'));if(d.code==='УБ'){for(const t of ['Лекции','1 курс','2 курс','3 курс','Экзамен']){const b=portalButton(t,()=>showPage('УБ',t));b.classList.add('training-subnav');b.dataset.page='УБ:'+t;nav.append(b);}}}
+nav.append(el('small','РУКОВОДСТВО'));
+add('training','Управление УБ');add('cms','Управление сайтом');add('static-review','Подтверждение статиков');
+notice('ДЕМО-СБОРКА: авторизация вырезана. Открыт тестовый доступ ко всем вкладкам.');
+await showPage('УБ');
+}
+
 let discordProviderToken=null,discordProviderUser=null;
 async function fetchDiscordProfile(session){
  if(discordProviderUser!==session?.user?.id){discordProviderToken=null;discordProviderUser=session?.user?.id;}if(session?.provider_token)discordProviderToken=session.provider_token;
